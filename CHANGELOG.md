@@ -10,6 +10,7 @@ All notable changes to the OpenAlex MCP Server will be documented in this file.
 - **`per_page` is clamped to 100** (OpenAlex maximum); values up to 200 previously caused 400 errors.
 
 ### Added
+- **Serper (google.serper.dev) with multi-key rotation.** `serper_search` (Google web search, the primary tool), `serper_scholar_search` (Google Scholar, good for very recent preprints) and `serper_quota` (free balance check). Keys come from `SERPER_API_KEYS` (plus legacy `SERPER_API_KEY`); 401/403 drops a key, 429 or out-of-credits checks the free `/account` balance and parks the key for 24 h (spent) or 60 s (rate limited). Status shown in `health_check` under `externalSources.serper`.
 - `search_works`: `author` (name as printed, via `raw_author_name.search`), `author_id`, and `preprints_only` parameters. Tool description now states that `query` does not match author names.
 
 ### Changed

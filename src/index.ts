@@ -29,6 +29,7 @@ import {
   semanticScholarEdges, semanticScholarPaper, semanticScholarRecommendations, semanticScholarSearch,
 } from './external-clients.js';
 import { openAlexKeys } from './openalex-keys.js';
+import { SERPER_TOOLS, serperQuota, serperScholarSearch, serperSearch } from './serper.js';
 import { SCHOLAR_TOOLS, googleScholarAuthor, googleScholarCite, googleScholarQuota, googleScholarSearch } from './serpapi-scholar.js';
 import { hasValidOAuthToken, oauthConfigured, oauthProtectedResourceMetadata } from './oauth-auth.js';
 
@@ -1056,6 +1057,7 @@ const tools: Tool[] = [
 
   ...EXTERNAL_TOOLS,
   ...SCHOLAR_TOOLS,
+  ...SERPER_TOOLS,
 
   {
     name: 'health_check',
@@ -2075,6 +2077,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return { content: [{ type: 'text', text: JSON.stringify(await federalRegisterSearch(params), null, 2) }] };
       case 'federal_register_get_document':
         return { content: [{ type: 'text', text: JSON.stringify(await federalRegisterDocument(params), null, 2) }] };
+      case 'serper_search':
+        return { content: [{ type: 'text', text: JSON.stringify(await serperSearch(params), null, 2) }] };
+      case 'serper_scholar_search':
+        return { content: [{ type: 'text', text: JSON.stringify(await serperScholarSearch(params), null, 2) }] };
+      case 'serper_quota':
+        return { content: [{ type: 'text', text: JSON.stringify(await serperQuota(), null, 2) }] };
       case 'google_scholar_search':
         return { content: [{ type: 'text', text: JSON.stringify(await googleScholarSearch(params), null, 2) }] };
       case 'google_scholar_author':

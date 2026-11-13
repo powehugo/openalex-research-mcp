@@ -1,3 +1,4 @@
+import { serperStatus } from './serper.js';
 import { scholarStatus } from './serpapi-scholar.js';
 import { openAlexKeys } from './openalex-keys.js';
 import axios, { AxiosInstance } from 'axios';
@@ -386,6 +387,7 @@ export function externalSourceStatus(): Record<string, unknown> {
   return {
     openAlex: { apiKeys: openAlexKeys.status() },
     googleScholar: scholarStatus(),
+    serper: serperStatus(),
     semanticScholar: { enabled: true, apiKeyConfigured: s2Keys.length > 0, apiKeys: s2KeyStatus() },
     dataCite: { enabled: true, authenticationRequired: false },
     arXiv: { enabled: true, authenticationRequired: false },
