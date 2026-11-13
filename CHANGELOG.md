@@ -5,6 +5,15 @@ All notable changes to the OpenAlex MCP Server will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- **HTTP transport no longer fails with "Missing or invalid MCP session" (HTTP 400) after the server sleeps or redeploys.** Sessions were held only in process memory, so after a Railway sleep/restart clients kept sending a now-unknown `mcp-session-id` and every call failed. Unknown or missing session IDs on POST are now served on a one-off stateless transport (all tools are stateless); GET/DELETE for an unknown session return 404 per the MCP spec so clients re-initialize.
+- **Institution and journal-name filters no longer return HTTP 400.** OpenAlex rejects `authorships.institutions.display_name` and `primary_location.source.display_name.search`. Names are now resolved to OpenAlex IDs (cached) and rewritten to `authorships.institutions.lineage` / `affiliations.institution.lineage` / `primary_location.source.id`, with matches echoed in `meta.resolved_filters`. Affects `search_works`, `search_in_journal_list`, `search_works_in_venue`, `search_authors`, `search_authors_by_expertise`, `find_review_articles`, `find_seminal_papers`, `find_open_access_version`.
+- **`per_page` is clamped to 100** (OpenAlex maximum); values up to 200 previously caused 400 errors.
+
+### Added
+- `search_works`: `author` (name as printed, via `raw_author_name.search`), `author_id`, and `preprints_only` parameters. Tool description now states that `query` does not match author names.
+
+### Changed
+- Response cache is keyed on the query, not the API key, so key rotation no longer causes repeat paid lookups.
 - **`search_authors_by_expertise` now finds topic experts, not name matches.** It passed the query to the authors `search=` param, which matches author *display names* — so "machine learning" returned authors named like the query (often 1-work accounts) instead of ML researchers. It now resolves the topic string to a `topics.id` and filters authors by it (sorted by h-index), returning actual field leaders (e.g. "CRISPR gene editing" → George Church, Rudolf Jaenisch). The resolved topic is echoed in `meta.resolved_topic` for transparency; falls back to name search if no topic matches.
 
 ### Changed

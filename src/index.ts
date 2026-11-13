@@ -2264,8 +2264,29 @@ async function startHttp(): Promise<void> {
       }
 
       if (!transport) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Missing or invalid MCP session' }, id: null }));
+        // Sessions live only in this process's memory, so they vanish whenever
+        // Railway sleeps or redeploys the service. Clients then keep sending
+        // the old session ID. Every tool here is stateless, so instead of
+        // failing the call we serve it on a one-off stateless transport.
+        if (req.method === 'POST') {
+          debug(`[gateway] ${sessionId ? 'unknown session ' + sessionId : 'no session id'}; serving statelessly`);
+          const oneOff = new StreamableHTTPServerTransport({
+            sessionIdGenerator: undefined,
+            enableJsonResponse: true,
+          });
+          const oneOffServer = createMcpServer();
+          res.on('close', () => {
+            void oneOff.close();
+            void oneOffServer.close();
+          });
+          await oneOffServer.connect(oneOff);
+          await oneOff.handleRequest(req, res, body);
+          return;
+        }
+        // GET (SSE stream) / DELETE for a session we don't have: the MCP spec
+        // says respond 404 so the client knows to start a new session.
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32001, message: 'Session not found' }, id: null }));
         return;
       }
       await transport.handleRequest(req, res, body);
