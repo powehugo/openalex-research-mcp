@@ -1,6 +1,7 @@
 import { openAlexKeys } from './openalex-keys.js';
 import axios, { AxiosInstance, AxiosError } from 'axios';
 import { CONFIG, debug } from './config.js';
+import { resolveNameFilters } from './name-resolver.js';
 
 export interface OpenAlexConfig {
   email?: string;
@@ -264,7 +265,8 @@ export class OpenAlexClient {
     }
 
     if (options.perPage) {
-      params.per_page = options.perPage.toString();
+      // OpenAlex rejects per_page > 100 with HTTP 400; clamp instead of failing.
+      params.per_page = Math.min(Math.max(1, options.perPage), 100).toString();
     }
 
     if (options.select && options.select.length > 0) {
@@ -340,18 +342,33 @@ export class OpenAlexClient {
     entityType: string,
     options: SearchOptions = {}
   ): Promise<OpenAlexResponse<T>> {
+    // Rewrite institution/source *name* filters (rejected by OpenAlex with 400)
+    // into ID-based filters before building the request.
+    const { filter: resolvedFilter, resolved } = await resolveNameFilters(
+      entityType,
+      options.filter,
+      (entity, name) => this.lookupByName(entity, name),
+    );
+    if (resolved.length > 0) options = { ...options, filter: resolvedFilter };
+
     const params = this.buildQueryParams(options);
-    const cacheKey = `${entityType}?${JSON.stringify(params)}`;
+    // Key the cache on the query only, not on which API key sent it, so a
+    // key rotation does not turn identical queries into paid cache misses.
+    const { api_key: _omitKey, mailto: _omitMail, ...cacheParams } = params;
+    const cacheKey = `${entityType}?${JSON.stringify(cacheParams)}`;
+
+    const withResolutions = (r: any) =>
+      resolved.length > 0 ? { ...r, meta: { ...r.meta, resolved_filters: resolved } } : r;
 
     if (this.enableCache) {
       const cached = this.cache.get(cacheKey);
       if (cached) {
-        return cached;
+        return withResolutions(cached);
       }
     }
 
     const result = await this.retryWithBackoff(async () => {
-      debug('searchEntities', entityType, JSON.stringify(params));
+      debug('searchEntities', entityType, JSON.stringify(cacheParams));
       const response = await this.client.get(`/${entityType}`, { params });
       return response.data;
     }, `searchEntities(${entityType})`);
@@ -360,7 +377,24 @@ export class OpenAlexClient {
       this.cache.set(cacheKey, result);
     }
 
-    return result;
+    return withResolutions(result);
+  }
+
+  /**
+   * Look up the best-matching institution or source for a name.
+   * Used by the name resolver; results are cached there.
+   */
+  private async lookupByName(
+    entity: 'institutions' | 'sources',
+    name: string,
+  ): Promise<{ id: string; display_name: string } | null> {
+    const res = await this.searchEntities(entity, {
+      search: name,
+      perPage: 1,
+      select: ['id', 'display_name'],
+    });
+    const top = res.results?.[0];
+    return top ? { id: top.id, display_name: top.display_name } : null;
   }
 
   /**

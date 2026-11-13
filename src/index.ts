@@ -56,7 +56,7 @@ const tools: Tool[] = [
   {
     name: 'search_works',
     description:
-      'Search scholarly works with advanced filtering. Supports Boolean operators, year ranges, citation thresholds, venue/journal filtering (source_name, source_issn, source_id), and institution filtering (author_institution, institution_group). The most flexible search tool. Use search_in_journal_list for preset journal lists like UTD24 or FT50.',
+      'Search scholarly works with advanced filtering. Supports Boolean operators, year ranges, citation thresholds, venue/journal filtering (source_name, source_issn, source_id), institution filtering (author_institution, institution_group) and author filtering (author, author_id). The most flexible search tool. NOTE: `query` matches title/abstract/full text by relevance, NOT author names — to find a person\'s papers pass their name in `author` (or their ID from search_authors in `author_id`), with or without a topic `query`. Institution and journal names are resolved to OpenAlex IDs automatically; check meta.resolved_filters to confirm the match. Very recent preprints (e.g. Research Square, SSRN) may be indexed late — if a known paper is missing, try semantic_scholar_search, arxiv_search or google_scholar_search. Use search_in_journal_list for preset journal lists like UTD24 or FT50.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -103,9 +103,21 @@ const tools: Tool[] = [
           type: 'string',
           description: 'Filter by journal ISSN. E.g., "0025-1909" for Management Science.',
         },
+        author: {
+          type: 'string',
+          description: 'Filter by author name as printed on the paper (fuzzy match, e.g. "Xifei Ma"). Common names can match several people — confirm with author_id when possible.',
+        },
+        author_id: {
+          type: 'string',
+          description: 'Filter by exact OpenAlex author ID (e.g. "A5023888391"), from search_authors. Use | for OR. Takes precedence over author.',
+        },
+        preprints_only: {
+          type: 'boolean',
+          description: 'Only return preprints (arXiv, SSRN, Research Square, etc.).',
+        },
         author_institution: {
           type: 'string',
-          description: 'Filter by author institution (OpenAlex display_name). Use | for OR. E.g., "Harvard University|Stanford University|MIT".',
+          description: 'Filter by author institution name, resolved to an OpenAlex ID automatically (includes sub-units). Use | for OR. E.g., "Harvard University|Stanford University|MIT", or pass IDs like "I136199984".',
         },
         institution_group: {
           type: 'string',
@@ -130,8 +142,8 @@ const tools: Tool[] = [
         },
         per_page: {
           type: 'number',
-          description: 'Results per page, max 200 (default: 10; use 20 for broader coverage)',
-          maximum: 200,
+          description: 'Results per page, max 100 (default: 10; use 20 for broader coverage)',
+          maximum: 100,
         },
       },
     },
@@ -165,8 +177,8 @@ const tools: Tool[] = [
         },
         per_page: {
           type: 'number',
-          description: 'Number of related works to return (default: 10, max: 200)',
-          maximum: 200,
+          description: 'Number of related works to return (default: 10, max: 100)',
+          maximum: 100,
         },
       },
       required: ['id'],
@@ -229,8 +241,8 @@ const tools: Tool[] = [
         },
         per_page: {
           type: 'number',
-          description: 'Results per page (default: 10, use 20 for broader coverage, max 200)',
-          maximum: 200,
+          description: 'Results per page (default: 10, use 20 for broader coverage, max 100)',
+          maximum: 100,
         },
       },
       required: ['topic'],
@@ -276,8 +288,8 @@ const tools: Tool[] = [
         },
         per_page: {
           type: 'number',
-          description: 'Citations per page (default: 10, max: 200)',
-          maximum: 200,
+          description: 'Citations per page (default: 10, max: 100)',
+          maximum: 100,
         },
         sort: {
           type: 'string',
@@ -383,8 +395,8 @@ const tools: Tool[] = [
         },
         per_page: {
           type: 'number',
-          description: 'Number of top works to return (default: 10, use 20 for broader coverage, max: 200)',
-          maximum: 200,
+          description: 'Number of top works to return (default: 10, use 20 for broader coverage, max: 100)',
+          maximum: 100,
         },
       },
     },
@@ -425,8 +437,8 @@ const tools: Tool[] = [
         },
         per_page: {
           type: 'number',
-          description: 'Results per page (default: 10, max: 200)',
-          maximum: 200,
+          description: 'Results per page (default: 10, max: 100)',
+          maximum: 100,
         },
       },
     },
@@ -456,8 +468,8 @@ const tools: Tool[] = [
         },
         per_page: {
           type: 'number',
-          description: 'Works per page (default: 10, max: 200)',
-          maximum: 200,
+          description: 'Works per page (default: 10, max: 100)',
+          maximum: 100,
         },
       },
       required: ['author_id'],
@@ -512,8 +524,8 @@ const tools: Tool[] = [
         },
         per_page: {
           type: 'number',
-          description: 'Results per page (default: 10, max: 200)',
-          maximum: 200,
+          description: 'Results per page (default: 10, max: 100)',
+          maximum: 100,
         },
       },
     },
@@ -599,8 +611,8 @@ const tools: Tool[] = [
         },
         per_page: {
           type: 'number',
-          description: 'Number of trending topics to return (default: 10, max: 200)',
-          maximum: 200,
+          description: 'Number of trending topics to return (default: 10, max: 100)',
+          maximum: 100,
         },
       },
     },
@@ -690,8 +702,8 @@ const tools: Tool[] = [
         },
         per_page: {
           type: 'number',
-          description: 'Results per page (default: 10, max: 200)',
-          maximum: 200,
+          description: 'Results per page (default: 10, max: 100)',
+          maximum: 100,
         },
       },
     },
@@ -755,7 +767,7 @@ const tools: Tool[] = [
           type: 'string',
           description: 'Sort: cited_by_count:desc (default), publication_year:desc, relevance_score',
         },
-        per_page: { type: 'number', description: 'Results per page (default: 10, use 20 for broader coverage, max: 200)', maximum: 200 },
+        per_page: { type: 'number', description: 'Results per page (default: 10, use 20 for broader coverage, max: 100)', maximum: 100 },
       },
       required: ['journal_list'],
     },
@@ -803,7 +815,7 @@ const tools: Tool[] = [
           type: 'string',
           description: 'Sort: cited_by_count:desc (default for credibility), publication_year:desc, relevance_score',
         },
-        per_page: { type: 'number', description: 'Results per page (default: 10, use 20 for broader coverage, max 200)', maximum: 200 },
+        per_page: { type: 'number', description: 'Results per page (default: 10, use 20 for broader coverage, max 100)', maximum: 100 },
       },
     },
   },

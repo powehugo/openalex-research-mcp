@@ -124,7 +124,8 @@ export function summarizeWorksList(response: any) {
     meta: {
       count: response.meta?.count,
       page: response.meta?.page,
-      per_page: response.meta?.per_page
+      per_page: response.meta?.per_page,
+      ...(response.meta?.resolved_filters ? { resolved_filters: response.meta.resolved_filters } : {})
     },
     results: response.results?.map(summarizeWork) || []
   };

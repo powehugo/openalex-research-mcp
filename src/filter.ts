@@ -46,6 +46,17 @@ export function buildFilter(params: any): FilterOptions {
   } else if (params.author_institution) {
     filter['authorships.institutions.display_name'] = params.author_institution;
   }
+  // Author: OpenAlex has no author-name filter on works except
+  // raw_author_name.search (the name as printed on the paper). An author ID
+  // (from search_authors) is exact and preferred when known.
+  if (params.author_id) {
+    filter['authorships.author.id'] = params.author_id;
+  } else if (params.author) {
+    filter['raw_author_name.search'] = params.author;
+  }
+  if (params.preprints_only) {
+    filter['type'] = 'preprint';
+  }
   if (params.source_id) {
     filter['primary_location.source.id'] = params.source_id;
   }
