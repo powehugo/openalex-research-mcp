@@ -4,6 +4,18 @@ All notable changes to the OpenAlex MCP Server will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+### Added
+- **OR queries are split automatically** for `serper_search`, `serper_scholar_search`, `semantic_scholar_search` and `crossref_search` (`split_or`, default true). Each OR alternative (`A OR B`, `A | B`, `(A OR B)`, Google binding: OR joins only the adjacent tokens) becomes its own sub-query, at most 4, run in parallel; results are interleaved, de-duplicated (link / Scholar cluster / DOI) and tagged with `matched_queries`, and `split_or.sub_queries` reports each sub-query's count or error. Reason: Google ranks the more common alternative first and crowds out the rarer one (tested: `"drought-flood abrupt alternation" OR "dry-wet abrupt alternation"` returned no DWAA-only papers in the top 10), and Semantic Scholar's relevance search and Crossref ignore Boolean operators. Queries that expand to more than 4 combinations, or nest OR groups, are sent unchanged with `split_or.applied: false` and a reason.
+
+### Fixed
+- **Serper "Query pattern not allowed for free accounts".** Serper's free plan refuses a query with operators (OR, quotes, …) when more than 10 results are requested in one call. `num` > 10 is now fetched as 10-result pages and merged (11–20 costs 2 credits, as before); `page` counts in units of `num`. If Serper still returns that message, the error now says it is not a key or quota problem.
+- **Serper rate limits are waited out, not reported.** Requests are paced per key (5 req/s; `SERPER_MIN_INTERVAL_MS`), keys are still drained in order but a burst spills over to the next key, and a per-second 429 on a key with credits cools it for 1.5 s instead of parking it for 60 s. A request only fails after 20 s of continuous rate limiting, with a message that says the limit is temporary.
+- **OpenAlex: a burst of parallel 429s no longer parks a key until UTC midnight.** A 429 that arrives while the key is already cooling down no longer counts as another strike. Requests are now paced per key (~10 req/s; `OPENALEX_MIN_INTERVAL_MS`). The final rate-limit error names the other sources that still work instead of telling the agent to wait.
+- **Semantic Scholar**: more retries on 429 (at least 6 attempts) and a clear error naming alternatives when the limit persists.
+
+
 ### Fixed
 - **HTTP transport no longer fails with "Missing or invalid MCP session" (HTTP 400) after the server sleeps or redeploys.** Sessions were held only in process memory, so after a Railway sleep/restart clients kept sending a now-unknown `mcp-session-id` and every call failed. Unknown or missing session IDs on POST are now served on a one-off stateless transport (all tools are stateless); GET/DELETE for an unknown session return 404 per the MCP spec so clients re-initialize.
 - **Institution and journal-name filters no longer return HTTP 400.** OpenAlex rejects `authorships.institutions.display_name` and `primary_location.source.display_name.search`. Names are now resolved to OpenAlex IDs (cached) and rewritten to `authorships.institutions.lineage` / `affiliations.institution.lineage` / `primary_location.source.id`, with matches echoed in `meta.resolved_filters`. Affects `search_works`, `search_in_journal_list`, `search_works_in_venue`, `search_authors`, `search_authors_by_expertise`, `find_review_articles`, `find_seminal_papers`, `find_open_access_version`.

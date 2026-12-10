@@ -8,6 +8,7 @@ function createMockAxios(mockGet: any) {
   return {
     get: mockGet,
     interceptors: {
+      request: { use: vi.fn() },
       response: {
         use: vi.fn(),
       },
