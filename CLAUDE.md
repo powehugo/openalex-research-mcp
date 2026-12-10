@@ -261,6 +261,10 @@ Example queries:
 - `OPENALEX_API_KEY`: Premium API key (optional)
 - `MCP_DEFAULT_PAGE_SIZE`: Default number of results per page (default: 10). Set to a lower value (e.g., 5) if experiencing context overflow errors in MCP clients.
 - `OPENALEX_DEBUG`: Set to `1` or `true` to enable verbose debug logging to stderr. Off by default in production.
+- `OPENALEX_MIN_INTERVAL_MS`: Minimum gap between OpenAlex requests on one API key (default 110, about 10 req/s).
+- `SERPER_MIN_INTERVAL_MS`: Minimum gap between Serper requests on one key (default 220, under Serper's 5 req/s).
+
+OR splitting (`src/or-split.ts`): `serper_search`, `serper_scholar_search`, `semantic_scholar_search` and `crossref_search` run each OR alternative as its own sub-query (max 4) and merge the results; see CHANGELOG 0.7.0.
 
 All are automatically picked up by the server on startup.
 

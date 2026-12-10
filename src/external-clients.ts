@@ -2,13 +2,14 @@ import { serperStatus } from './serper.js';
 import { scholarStatus } from './serpapi-scholar.js';
 import { openAlexKeys } from './openalex-keys.js';
 import axios, { AxiosInstance } from 'axios';
+import { interleave, normalizeKey, splitOrQuery, SPLIT_OR_PARAM } from './or-split.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 
 const TIMEOUT_MS = 30_000;
 const ARXIV_TIMEOUT_MS = 8_000;
 const S2_MIN_INTERVAL_MS = 1_100;
 const USER_AGENT = process.env.SCHOLARLY_API_USER_AGENT ||
-  'openalex-research-mcp/0.6 (scholarly metadata gateway)';
+  'openalex-research-mcp/0.7 (scholarly metadata gateway)';
 
 let s2ThrottleQueue: Promise<void> = Promise.resolve();
 let s2LastRequestStartedAt = 0;
@@ -19,7 +20,7 @@ const pagination = {
 };
 
 export const EXTERNAL_TOOLS: Tool[] = [
-  { name: 'semantic_scholar_search', description: 'Search Semantic Scholar Academic Graph. Use as an independent discovery path alongside OpenAlex.', inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Plain-text paper query' }, ...pagination, year: { type: 'string', description: 'Year or range, e.g. 2024 or 2022-2026' }, fields_of_study: { type: 'string', description: 'Comma-separated fields of study' }, open_access_pdf: { type: 'boolean', description: 'Require an open-access PDF' } }, required: ['query'] } },
+  { name: 'semantic_scholar_search', description: 'Search Semantic Scholar Academic Graph. Use as an independent discovery path alongside OpenAlex. Its relevance search ignores Boolean operators, so OR alternatives are split into separate searches automatically (see split_or).', inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Plain-text paper query. A OR B / (A OR B) is split into separate searches.' }, split_or: SPLIT_OR_PARAM, ...pagination, year: { type: 'string', description: 'Year or range, e.g. 2024 or 2022-2026' }, fields_of_study: { type: 'string', description: 'Comma-separated fields of study' }, open_access_pdf: { type: 'boolean', description: 'Require an open-access PDF' } }, required: ['query'] } },
   { name: 'semantic_scholar_get_paper', description: 'Resolve a Semantic Scholar paper by paper ID, DOI, CorpusId, arXiv ID, PMID, or other supported identifier.', inputSchema: { type: 'object', properties: { paper_id: { type: 'string', description: 'Paper identifier, e.g. DOI:10.1038/...' } }, required: ['paper_id'] } },
   { name: 'semantic_scholar_get_citations', description: 'Retrieve papers that cite a seed paper for forward citation chaining.', inputSchema: { type: 'object', properties: { paper_id: { type: 'string' }, ...pagination }, required: ['paper_id'] } },
   { name: 'semantic_scholar_get_references', description: 'Retrieve papers referenced by a seed paper for backward citation chaining.', inputSchema: { type: 'object', properties: { paper_id: { type: 'string' }, ...pagination }, required: ['paper_id'] } },
@@ -27,7 +28,7 @@ export const EXTERNAL_TOOLS: Tool[] = [
   { name: 'datacite_search', description: 'Search public DataCite DOI metadata for datasets, software, reports, and other research objects. No API key required.', inputSchema: { type: 'object', properties: { query: { type: 'string' }, resource_type_id: { type: 'string', description: 'DataCite resource type, e.g. dataset or software' }, published: { type: 'string', description: 'Published year or range supported by DataCite' }, sort: { type: 'string', description: 'Sort such as relevance, -published, or -citation-count' }, page: { type: 'number' }, page_size: { type: 'number', maximum: 1000 } }, required: ['query'] } },
   { name: 'datacite_get_doi', description: 'Retrieve a complete public DataCite DOI metadata record and related identifiers.', inputSchema: { type: 'object', properties: { doi: { type: 'string' } }, required: ['doi'] } },
   { name: 'arxiv_search', description: 'Search arXiv preprints and return normalized metadata. Uses the official Atom API first and transparently falls back to OpenAlex records hosted by arXiv when the official API is rate-limited or unavailable.', inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'arXiv query syntax, e.g. all:"mental health" AND all:chatbot' }, start: { type: 'number' }, max_results: { type: 'number', maximum: 100 }, sort_by: { type: 'string', enum: ['relevance', 'lastUpdatedDate', 'submittedDate'] }, sort_order: { type: 'string', enum: ['ascending', 'descending'] } }, required: ['query'] } },
-  { name: 'crossref_search', description: 'Search Crossref metadata for DOI discovery and bibliographic validation. No API key required.', inputSchema: { type: 'object', properties: { query: { type: 'string' }, rows: { type: 'number', maximum: 1000 }, offset: { type: 'number' }, filter: { type: 'string', description: 'Crossref filter expression' }, select: { type: 'string', description: 'Comma-separated Crossref fields to return' } }, required: ['query'] } },
+  { name: 'crossref_search', description: 'Search Crossref metadata for DOI discovery and bibliographic validation. No API key required. Crossref ignores Boolean operators, so OR alternatives are split into separate searches automatically (see split_or).', inputSchema: { type: 'object', properties: { query: { type: 'string' }, split_or: SPLIT_OR_PARAM, rows: { type: 'number', maximum: 1000 }, offset: { type: 'number' }, filter: { type: 'string', description: 'Crossref filter expression' }, select: { type: 'string', description: 'Comma-separated Crossref fields to return' } }, required: ['query'] } },
   { name: 'crossref_get_doi', description: 'Resolve and validate a DOI against Crossref metadata, including updates, funding, licenses, and trusted-source assertions when present.', inputSchema: { type: 'object', properties: { doi: { type: 'string' } }, required: ['doi'] } },
   { name: 'federal_register_search', description: 'Search official U.S. Federal Register documents, including rules, proposed rules, notices, and presidential documents.', inputSchema: { type: 'object', properties: { query: { type: 'string' }, agency: { type: 'string', description: 'Agency slug used by Federal Register' }, document_type: { type: 'string', enum: ['RULE', 'PRORULE', 'NOTICE', 'PRESDOCU'] }, publication_date_gte: { type: 'string', description: 'YYYY-MM-DD' }, publication_date_lte: { type: 'string', description: 'YYYY-MM-DD' }, order: { type: 'string', enum: ['newest', 'oldest', 'relevance'] }, page: { type: 'number' }, per_page: { type: 'number', maximum: 1000 } }, required: ['query'] } },
   { name: 'federal_register_get_document', description: 'Retrieve one official Federal Register document by document number.', inputSchema: { type: 'object', properties: { document_number: { type: 'string' } }, required: ['document_number'] } },
@@ -103,7 +104,9 @@ async function waitForS2Slot(): Promise<S2Key> {
 }
 
 async function s2Request<T>(request: (api: AxiosInstance) => Promise<T>): Promise<T> {
-  const maxAttempts = Math.max(3, s2Keys.length * 2 + 1);
+  // Semantic Scholar 429s are usually brief load spikes on their side; keep
+  // retrying (each retry waits >= 2 s on that key) before giving up.
+  const maxAttempts = Math.max(6, s2Keys.length * 4 + 1);
   for (let attempt = 0; ; attempt++) {
     const slot = await waitForS2Slot();
     try {
@@ -111,7 +114,10 @@ async function s2Request<T>(request: (api: AxiosInstance) => Promise<T>): Promis
     } catch (error: any) {
       const status = Number(error?.response?.status);
       if (status === 403 && slot.key) { slot.invalid = true; continue; }
-      if (status !== 429 || attempt + 1 >= maxAttempts) throw error;
+      if (status === 429 && attempt + 1 >= maxAttempts) {
+        throw new Error(`Semantic Scholar kept answering 429 (rate limited) after ${maxAttempts} attempts across ${Math.max(1, s2Keys.filter(k => !k.invalid).length)} key(s). This is a temporary load limit on their side: retry this query in a minute, and use search_works (OpenAlex) or crossref_search meanwhile.`);
+      }
+      if (status !== 429) throw error;
       const retryAfter = Math.max(2, Number(error?.response?.headers?.['retry-after']) || 2);
       slot.coolUntil = Date.now() + Math.min(retryAfter * 1000, 10_000);
     }
@@ -123,7 +129,47 @@ export function s2KeyStatus(): { configured: number; available: number; invalid:
   return { configured: s2Keys.length, available: s2Keys.length - invalid, invalid };
 }
 
+/**
+ * Run `search` once per OR alternative (unless split_or is false or the query
+ * has no OR), then merge. Returns null when the query was not split so the
+ * caller can return the plain response.
+ */
+async function splitSearch<T>(
+  params: any,
+  search: (query: string) => Promise<T[]>,
+  key: (item: T) => string | undefined,
+): Promise<{ items: Array<T & { matched_queries: string[] }>; split: Record<string, unknown> } | { unsplit: string; reason?: string }> {
+  const query = required(params.query, 'query');
+  if (params.split_or === false) return { unsplit: query };
+  const plan = splitOrQuery(query);
+  if (!plan.split) return { unsplit: plan.queries[0], reason: plan.reason };
+  const settled = await Promise.allSettled(plan.queries.map(search));
+  if (!settled.some(r => r.status === 'fulfilled')) throw (settled[0] as PromiseRejectedResult).reason;
+  const lists = settled.map(r => (r.status === 'fulfilled' ? r.value : []));
+  return {
+    items: interleave(lists, key).map(({ item, matched }) => ({ ...item, matched_queries: matched.map(i => plan.queries[i]) })),
+    split: {
+      applied: true,
+      note: 'This source ignores Boolean operators, so each OR alternative was searched separately (up to the requested number each); results are interleaved and de-duplicated.',
+      sub_queries: settled.map((r, i) => (r.status === 'fulfilled'
+        ? { query: plan.queries[i], results: r.value.length }
+        : { query: plan.queries[i], error: String((r.reason as Error)?.message ?? r.reason) })),
+    },
+  };
+}
+
+const s2Key = (p: any) => (p?.externalIds?.DOI ? `doi:${normalizeKey(p.externalIds.DOI)}` : p?.paperId);
+
 export async function semanticScholarSearch(params: any): Promise<unknown> {
+  const result = await splitSearch(params, async q => ((await semanticScholarSearchOnce({ ...params, query: q })) as any).data ?? [], s2Key);
+  if ('unsplit' in result) {
+    const data: any = await semanticScholarSearchOnce({ ...params, query: result.unsplit });
+    return result.reason ? { ...data, split_or: { applied: false, reason: `${result.reason}; Semantic Scholar ignores OR, so the alternatives were searched as plain words. Use fewer alternatives to split.` } } : data;
+  }
+  return { split_or: result.split, total: result.items.length, data: result.items };
+}
+
+async function semanticScholarSearchOnce(params: any): Promise<unknown> {
   const response = await s2Request(api => api.get('/graph/v1/paper/search', { params: {
     query: required(params.query, 'query'),
     limit: bounded(params.limit, 10, 100),
@@ -337,6 +383,16 @@ function crossref(): AxiosInstance {
 }
 
 export async function crossrefSearch(params: any): Promise<unknown> {
+  const result = await splitSearch(params, async q => ((await crossrefSearchOnce({ ...params, query: q })) as any)?.message?.items ?? [],
+    (item: any) => normalizeKey(item?.DOI));
+  if ('unsplit' in result) {
+    const data: any = await crossrefSearchOnce({ ...params, query: result.unsplit });
+    return result.reason ? { ...data, split_or: { applied: false, reason: `${result.reason}; Crossref ignores OR, so the alternatives were searched as plain words. Use fewer alternatives to split.` } } : data;
+  }
+  return { status: 'ok', split_or: result.split, message: { 'total-results': result.items.length, items: result.items } };
+}
+
+async function crossrefSearchOnce(params: any): Promise<unknown> {
   return (await crossref().get('/works', { params: {
     query: required(params.query, 'query'),
     rows: bounded(params.rows, 10, 1000),

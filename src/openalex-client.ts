@@ -109,6 +109,14 @@ export class OpenAlexClient {
 
     this.cache = new SimpleCache<any>(CONFIG.CACHE.MAX_SIZE, CONFIG.CACHE.TTL_MS);
 
+    // Pace requests per key so parallel tool calls do not trip the burst limit.
+    this.client.interceptors.request.use(async (config) => {
+      const key: string | undefined = (config as any)?.params?.api_key;
+      const waitMs = openAlexKeys.reserveSlot(key);
+      if (waitMs > 0) await this.sleep(waitMs);
+      return config;
+    });
+
     // Add response interceptor for 429 rate-limit handling with bounded retry
     this.client.interceptors.response.use(
       (response) => {
@@ -157,7 +165,7 @@ export class OpenAlexClient {
           }
           config._429RetryCount = (config._429RetryCount || 0) + 1;
           if (config._429RetryCount > CONFIG.API.RETRY.MAX_429_RETRIES) {
-            const err = new Error('Rate limit exceeded after multiple retries. Please wait before making more requests.');
+            const err = new Error(`OpenAlex is still rate-limiting after trying ${openAlexKeys.size || 'no'} API key(s) and ${CONFIG.API.RETRY.MAX_429_RETRIES} waits. This limit is temporary and affects OpenAlex only: semantic_scholar_search, crossref_search and serper_scholar_search still work, and the same OpenAlex query can be retried in a minute.`);
             (err as any).isRateLimitExhausted = true;
             throw err;
           }
